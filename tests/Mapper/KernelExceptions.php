@@ -32,11 +32,11 @@ final class KernelExceptions
         return new class ($message) extends \RuntimeException implements ConflictException {};
     }
 
-    /** @param array<string, string> $errors */
+    /** @param array<mixed> $errors */
     public static function validation(array $errors): \RuntimeException
     {
         return new class ('datos inválidos', $errors) extends \RuntimeException implements ValidationException {
-            /** @param array<string, string> $errors */
+            /** @param array<mixed> $errors */
             public function __construct(string $message, private readonly array $errors)
             {
                 parent::__construct($message);

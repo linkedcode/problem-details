@@ -134,6 +134,33 @@ Las excepciones de dominio puro no deben extender las clases de este paquete ni 
 
 Si el proyecto usa `linkedcode/ddd`, las excepciones de dominio extienden las interfaces de ese paquete (`NotFoundException`, `ForbiddenException`, etc.) y el mapper las traduce a `Problem`.
 
+## Errores de validación por campo
+
+Los 422 de validación llevan los errores en la extensión `errors`. Cada error de
+campo sale en dos formas a la vez: `field`/`message`, la de los paquetes
+linkedcode, y `pointer`/`detail` (JSON Pointer, RFC 9457 §3), que es la que lee
+`@linkedcode/form-wrapper` para pintar el error bajo el campo:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Unprocessable Entity",
+  "status": 422,
+  "detail": "Validation failed",
+  "errors": [
+    {"field": "blocks.0.text", "message": "No puede estar vacío",
+     "pointer": "#/blocks/0/text", "detail": "No puede estar vacío"}
+  ]
+}
+```
+
+El campo con puntos se convierte en pointer segmento por segmento; sin campo, el
+pointer es `""` y el error es del formulario entero. Sale así tanto de la
+`ValidationException` de este paquete (con `ValidationError`) como de la
+`ValidationException` de `linkedcode/ddd`, cuando sus errores tienen forma de
+error de campo: objetos con `field()`/`message()` (como `FieldValidationException`)
+o arrays con `field`/`message`. Cualquier otra forma se reenvía tal cual.
+
 ## Integración con Slim 4
 
 Registrar `ProblemDetailsMiddleware` en la pila de la app (no usar `addErrorMiddleware`/`setDefaultErrorHandler` de Slim, este middleware ya cubre todo el `Throwable` y hace el logueo):

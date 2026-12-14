@@ -6,9 +6,11 @@ namespace Linkedcode\Middleware\Problem\Tests\Mapper;
 
 use Linkedcode\Middleware\Problem\Exception\HttpException;
 use Linkedcode\Middleware\Problem\Exception\NotFoundException as PackageNotFoundException;
+use Linkedcode\Middleware\Problem\Exception\ValidationException as ProblemValidationException;
 use Linkedcode\Middleware\Problem\Mapper\DefaultExceptionMapper;
 use Linkedcode\Middleware\Problem\Problem;
 use Linkedcode\Middleware\Problem\ProblemInterface;
+use Linkedcode\Middleware\Problem\ValidationError;
 use PHPUnit\Framework\TestCase;
 use Throwable;
 
@@ -73,6 +75,61 @@ final class DefaultExceptionMapperTest extends TestCase
 
         self::assertSame(422, $problem->getStatus());
         self::assertSame(['errors' => ['street' => 'no puede estar vacía']], $problem->getExtensions());
+    }
+
+    /**
+     * Como los de FieldValidationException: objetos con field()/message() y
+     * propiedades privadas, que json_encode serializaría como {}.
+     */
+    public function test_kernel_field_errors_as_objects_get_pointer_and_detail(): void
+    {
+        $error = new class {
+            public function field(): string   { return 'blocks.0.text'; }
+            public function message(): string { return 'no puede estar vacío'; }
+        };
+
+        $problem = $this->mapper->map(KernelExceptions::validation([$error]));
+
+        self::assertSame(['errors' => [[
+            'field'   => 'blocks.0.text',
+            'message' => 'no puede estar vacío',
+            'pointer' => '#/blocks/0/text',
+            'detail'  => 'no puede estar vacío',
+        ]]], $problem->getExtensions());
+    }
+
+    public function test_kernel_field_errors_as_arrays_get_pointer_and_detail_and_keep_the_rest(): void
+    {
+        $problem = $this->mapper->map(KernelExceptions::validation([
+            ['field' => 'title', 'message' => 'muy corto', 'code' => 'min_length'],
+        ]));
+
+        self::assertSame(['errors' => [[
+            'field'   => 'title',
+            'message' => 'muy corto',
+            'code'    => 'min_length',
+            'pointer' => '#/title',
+            'detail'  => 'muy corto',
+        ]]], $problem->getExtensions());
+    }
+
+    public function test_package_validation_exception_errors_carry_pointer_and_detail(): void
+    {
+        $problem = $this->mapper->map(new ProblemValidationException([
+            new ValidationError('closesAt', 'es obligatoria'),
+            new ValidationError('', 'el formulario está incompleto'),
+        ]));
+
+        self::assertSame(422, $problem->getStatus());
+        self::assertSame([
+            ['field' => 'closesAt', 'message' => 'es obligatoria', 'pointer' => '#/closesAt', 'detail' => 'es obligatoria'],
+            ['field' => '', 'message' => 'el formulario está incompleto', 'pointer' => '', 'detail' => 'el formulario está incompleto'],
+        ], $problem->getExtensions()['errors']);
+    }
+
+    public function test_pointer_escapes_json_pointer_special_characters(): void
+    {
+        self::assertSame('#/a~1b/c~0d', ValidationError::pointerFor('a/b.c~d'));
     }
 
     public function test_validation_without_errors_adds_no_extensions(): void

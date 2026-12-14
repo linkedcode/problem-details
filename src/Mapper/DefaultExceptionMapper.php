@@ -7,6 +7,7 @@ namespace Linkedcode\Middleware\Problem\Mapper;
 use Linkedcode\Middleware\Problem\Exception\ProblemException;
 use Linkedcode\Middleware\Problem\Problem;
 use Linkedcode\Middleware\Problem\ProblemInterface;
+use Linkedcode\Middleware\Problem\ValidationError;
 use Throwable;
 
 /**
@@ -138,8 +139,11 @@ class DefaultExceptionMapper implements ExceptionMapperInterface
 
     /**
      * ValidationException del kernel expone errors(); el resto no aporta
-     * extensiones. El shape de errors() lo decide cada implementación, así que
-     * se reenvía tal cual.
+     * extensiones. El shape de errors() lo decide cada implementación: los
+     * elementos con forma de error de campo (un objeto con field()/message(),
+     * como los de FieldValidationException, o un array con field/message) se
+     * llevan a la misma forma que ValidationError::toArray(), con pointer y
+     * detail. Cualquier otro elemento se reenvía tal cual.
      *
      * @return array<string, mixed>
      */
@@ -150,7 +154,26 @@ class DefaultExceptionMapper implements ExceptionMapperInterface
         }
 
         $errors = $e->errors();
+        if ($errors === []) {
+            return [];
+        }
 
-        return $errors === [] ? [] : ['errors' => $errors];
+        return ['errors' => array_map(self::normalizeError(...), $errors)];
+    }
+
+    private static function normalizeError(mixed $error): mixed
+    {
+        // Un objeto con propiedades privadas sale de json_encode como {}: hay
+        // que leerlo por sus métodos.
+        if (is_object($error) && method_exists($error, 'field') && method_exists($error, 'message')) {
+            return (new ValidationError((string) $error->field(), (string) $error->message()))->toArray();
+        }
+
+        if (is_array($error) && isset($error['field'], $error['message'])
+            && is_string($error['field']) && is_string($error['message'])) {
+            return $error + (new ValidationError($error['field'], $error['message']))->toArray();
+        }
+
+        return $error;
     }
 }
